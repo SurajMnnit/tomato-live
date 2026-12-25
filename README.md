@@ -2,6 +2,8 @@
 
 Food delivery backend with queue-based order dispatch, live rider tracking with ETA, signed payment webhooks and AI order support. Built with Node.js, TypeScript, Postgres and Redis.
 
+**Live app:** https://tomato-live-5uzn.onrender.com ([API docs](https://tomato-live-5uzn.onrender.com/docs))
+
 ## Run it locally
 
 You need Node.js 22.12 or newer and Docker Desktop (running).

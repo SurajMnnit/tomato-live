@@ -4,7 +4,7 @@ Food delivery backend with queue-based order dispatch, live rider tracking with 
 
 ## Status
 
-Ready: project setup, database schema, health check, shared error format, API docs, login with roles, the evaluation actors route, orders with their status rules, the signed payment webhook, and rider locations. The features are being added one at a time.
+Ready: project setup, database schema, health check, shared error format, API docs, login with roles, the evaluation actors route, orders with their status rules, the signed payment webhook, rider locations, and dispatch. The features are being added one at a time.
 
 ## Run it locally
 
@@ -95,6 +95,31 @@ Riders send `{ "lat": 12.97, "lng": 77.59 }` to `POST /api/riders/:id/location` 
 - **Offline:** a rider who is silent for 60 seconds is offline and is left out of every search. Their next ping brings them back.
 
 `GET /api/riders/:id` shows a rider's load, position and whether they are online.
+
+## Dispatch
+
+When an order becomes `READY`, its id goes on a BullMQ queue in Redis. A worker offers it to the nearest online rider with room, within `DISPATCH_RADIUS_KM`. No dispatching happens inside the HTTP request.
+
+- `GET /api/riders/:id/offers` lists the offers a rider can accept now.
+- `POST /api/riders/:id/offers/:offerId/accept` takes the order.
+- `POST /api/riders/:id/offers/:offerId/reject` passes it on at once.
+
+**No answer within 30 seconds:** the offer expires and the order goes to the next nearest rider. Riders who have not seen the order come first. If all of them let it pass, the nearest is asked again.
+
+**An accept after the timeout** returns `409 OFFER_EXPIRED`. Accept and expiry both lock the order's row first, so only one of them can succeed.
+
+**Never two riders for one order**
+- An order has a single `rider_id` column, and accepting only fills it while it is empty.
+- A unique index allows one open or accepted offer per order.
+
+**Never more than a rider can carry**
+- Accepting checks for room and takes it in one SQL statement.
+- A database check refuses `active_orders` above `capacity`.
+- Open offers count as taken places, so riders are not offered more than they can accept.
+
+**Nothing gets lost:** `orders.next_dispatch_at` is saved together with the `READY` status. Every second the worker queues the orders that are due. This covers expired offers, orders that found no free rider, and jobs lost in a crash.
+
+The worker runs inside the API process. Set `DISPATCH_WORKER_ENABLED=false` to run a process that only serves the API. Several workers can run at once.
 
 ## Evaluation actors
 

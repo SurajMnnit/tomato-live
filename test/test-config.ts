@@ -11,6 +11,8 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
     ...config,
     LOG_LEVEL: 'silent',
     EVAL_ROUTES_ENABLED: true,
+    // Only the dispatch tests run a worker.
+    DISPATCH_WORKER_ENABLED: false,
     DATABASE_URL: url.toString(),
     REDIS_URL: redisUrl.toString(),
     ...overrides,

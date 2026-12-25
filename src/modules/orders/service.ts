@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, gt, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import {
   idempotencyKeys,
+  offers,
   type OrderItem,
   orderEvents,
   orders,
@@ -114,7 +115,22 @@ async function findByKey(
 
 export async function getOrder(db: Database, id: string, user: AuthUser): Promise<Order> {
   const [order] = await db.select().from(orders).where(eq(orders.id, id));
+  if (order && user.role === 'rider' && (await hasOpenOffer(db, id, user.id))) return order;
   return assertCanSee(order, user);
+}
+
+/** A rider needs to see an order to decide on its offer. */
+async function hasOpenOffer(db: Database, orderId: string, riderId: string): Promise<boolean> {
+  const open = await db.$count(
+    offers,
+    and(
+      eq(offers.orderId, orderId),
+      eq(offers.riderId, riderId),
+      eq(offers.status, 'PENDING'),
+      gt(offers.expiresAt, sql`now()`),
+    ),
+  );
+  return open > 0;
 }
 
 function assertCanSee(order: Order | undefined, user: AuthUser): Order {
@@ -147,11 +163,20 @@ export async function changeStatus(
       .set({
         status: to,
         updatedAt: sql`now()`,
+        // Saved with the status, so a READY order can never be forgotten.
+        nextDispatchAt: to === 'READY' ? sql`now()` : null,
         ...(to === 'CANCELLED' && { cancelReason: reason ?? null }),
       })
       .where(eq(orders.id, id))
       .returning();
     if (!updated) throw new Error('The order was not updated');
+
+    if (to === 'CANCELLED') {
+      await tx
+        .update(offers)
+        .set({ status: 'CANCELLED' })
+        .where(and(eq(offers.orderId, id), eq(offers.status, 'PENDING')));
+    }
 
     // A finished order frees one place in the rider's bag.
     if (order.riderId && (to === 'DELIVERED' || to === 'CANCELLED')) {

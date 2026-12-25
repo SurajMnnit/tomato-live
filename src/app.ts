@@ -8,6 +8,9 @@ import { registerAuth } from './http/auth.js';
 import { registerDocs } from './http/docs.js';
 import { registerErrorHandling } from './http/errors.js';
 import { authRoutes } from './modules/auth/routes.js';
+import { createDispatchQueue, type DispatchQueue } from './modules/dispatch/queue.js';
+import { offerRoutes } from './modules/dispatch/routes.js';
+import { startDispatchWorker } from './modules/dispatch/worker.js';
 import { evalRoutes } from './modules/eval/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
 import { orderRoutes } from './modules/orders/routes.js';
@@ -20,6 +23,7 @@ declare module 'fastify' {
     config: Config;
     db: Database;
     redis: Redis;
+    dispatchQueue: DispatchQueue;
   }
 }
 
@@ -41,7 +45,9 @@ export async function buildApp(config: Config): Promise<FastifyInstance> {
   app.decorate('config', config);
   app.decorate('db', db);
   app.decorate('redis', redis);
+  app.decorate('dispatchQueue', createDispatchQueue(config.REDIS_URL, app.log));
   app.addHook('onClose', async () => {
+    await app.dispatchQueue.close();
     redis.disconnect();
     await pool.end();
   });
@@ -54,7 +60,10 @@ export async function buildApp(config: Config): Promise<FastifyInstance> {
   await app.register(orderRoutes, { prefix: '/api/orders' });
   await app.register(paymentRoutes, { prefix: '/api/payments' });
   await app.register(riderRoutes, { prefix: '/api/riders' });
+  await app.register(offerRoutes, { prefix: '/api/riders' });
   if (config.EVAL_ROUTES_ENABLED) await app.register(evalRoutes, { prefix: '/api/eval' });
+
+  if (config.DISPATCH_WORKER_ENABLED) startDispatchWorker(app);
 
   return app;
 }

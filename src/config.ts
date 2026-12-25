@@ -12,6 +12,10 @@ const envSchema = z.object({
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
   JWT_SECRET: z.string().min(32),
   PAYMENT_WEBHOOK_SECRET: z.string().min(16),
+  // Off means this process only serves the API and another one runs the worker.
+  DISPATCH_WORKER_ENABLED: z.stringbool().default(true),
+  DISPATCH_RADIUS_KM: z.coerce.number().positive().max(50).default(10),
+  OFFER_TIMEOUT_SECONDS: z.coerce.number().positive().default(30),
   // Turns on the test-only routes under /api/eval.
   EVAL_ROUTES_ENABLED: z.stringbool().default(false),
   // When both are set, this admin account is created at startup.

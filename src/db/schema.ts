@@ -105,6 +105,8 @@ export const orders = pgTable(
     dropLat: doublePrecision('drop_lat').notNull(),
     dropLng: doublePrecision('drop_lng').notNull(),
     cancelReason: text('cancel_reason'),
+    // When the dispatcher must look at this order again. Empty when it need not.
+    nextDispatchAt: moment('next_dispatch_at'),
     createdAt: createdAt(),
     updatedAt: moment('updated_at').notNull().defaultNow(),
   },
@@ -112,10 +114,9 @@ export const orders = pgTable(
     index('orders_customer_idx').on(t.customerId, t.createdAt),
     index('orders_restaurant_idx').on(t.restaurantId, t.createdAt),
     index('orders_rider_idx').on(t.riderId),
-    // Lets the dispatcher find READY orders that still need a rider.
-    index('orders_waiting_for_rider_idx')
-      .on(t.updatedAt)
-      .where(sql`${t.status} = 'READY' AND ${t.riderId} IS NULL`),
+    index('orders_next_dispatch_idx')
+      .on(t.nextDispatchAt)
+      .where(sql`${t.nextDispatchAt} IS NOT NULL`),
     check('orders_total_not_negative', sql`${t.total} >= 0`),
     check(
       'orders_rider_required_after_pickup',
@@ -186,9 +187,6 @@ export const offers = pgTable(
     index('offers_order_idx').on(t.orderId),
     index('offers_rider_pending_idx')
       .on(t.riderId)
-      .where(sql`${t.status} = 'PENDING'`),
-    index('offers_expiry_idx')
-      .on(t.expiresAt)
       .where(sql`${t.status} = 'PENDING'`),
   ],
 );

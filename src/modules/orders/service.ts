@@ -137,6 +137,9 @@ export async function changeStatus(
     // The row lock makes parallel changes to one order happen one at a time.
     const [found] = await tx.select().from(orders).where(eq(orders.id, id)).for('update');
     const order = assertCanSee(found, user);
+    // Payment already accepts an order, so a restaurant confirming it is harmless.
+    const confirming = order.status === 'ACCEPTED' && to === 'ACCEPTED';
+    if (confirming && ['restaurant', 'admin'].includes(user.role)) return order;
     assertCanMove(order, to, user);
 
     const [updated] = await tx

@@ -5,6 +5,7 @@ const valid = {
   DATABASE_URL: 'postgres://user:secret@localhost:5543/tomato',
   REDIS_URL: 'redis://localhost:6390',
   JWT_SECRET: 'x'.repeat(32),
+  PAYMENT_WEBHOOK_SECRET: 'whsec_aiopen_r2_test',
 };
 
 test('fills in defaults', () => {

@@ -4,7 +4,7 @@ Food delivery backend with queue-based order dispatch, live rider tracking with 
 
 ## Status
 
-Ready: project setup, database schema, health check, shared error format, API docs, login with roles, the evaluation actors route, and orders with their status rules. The features are being added one at a time.
+Ready: project setup, database schema, health check, shared error format, API docs, login with roles, the evaluation actors route, orders with their status rules, and the signed payment webhook. The features are being added one at a time.
 
 ## Run it locally
 
@@ -66,14 +66,25 @@ The server works out `total`. There is no menu service, so prices come from the 
 
 | From | To | Who |
 | --- | --- | --- |
-| PLACED | ACCEPTED (only when paid) | restaurant |
+| PLACED | ACCEPTED | the payment webhook, once the order is paid |
 | ACCEPTED | READY | restaurant |
 | READY | PICKED_UP | the assigned rider |
 | PICKED_UP | DELIVERED | the assigned rider |
 | PLACED, ACCEPTED | CANCELLED | customer, restaurant |
 | READY | CANCELLED | restaurant |
 
-Admins can make any change in the table. Every other change returns `409 ILLEGAL_TRANSITION`.
+Admins can make any change in the table. A restaurant may also send `ACCEPTED`: before payment it gets `409 PAYMENT_REQUIRED`, and afterwards it changes nothing. Every other change returns `409 ILLEGAL_TRANSITION`.
+
+## Payments
+
+The provider calls `POST /api/payments/webhook` when a payment succeeds, which moves the order from `PLACED` to `ACCEPTED`.
+
+- **Forged:** the `X-Signature` header is checked against the exact bytes received, using `PAYMENT_WEBHOOK_SECRET`. A bad signature returns `401`.
+- **Replayed later:** a signature older than 5 minutes returns `401`.
+- **Repeated:** each event id is stored once. A repeat returns `200` with `"result": "duplicate"` and changes nothing, so the provider can retry safely.
+- **Wrong amount:** an amount that differs from the order total returns `409 AMOUNT_MISMATCH`. Amounts are in rupees, like `total`.
+
+To try it, `POST /api/payments/mock` with `{ "order_id": "..." }` plays the provider: it signs an event and sends it to the webhook.
 
 ## Evaluation actors
 

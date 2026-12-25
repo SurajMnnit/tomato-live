@@ -2,17 +2,25 @@
 
 Food delivery backend with queue-based order dispatch, live rider tracking with ETA, signed payment webhooks and AI order support. Built with Node.js, TypeScript, Postgres and Redis.
 
-## Status
-
-Ready: project setup, database schema, health check, shared error format, API docs, login with roles, the evaluation actors route, orders with their status rules, the signed payment webhook, rider locations, dispatch, live tracking with ETA, and AI support. The features are being added one at a time.
-
 ## Run it locally
 
 You need Node.js 22.12 or newer and Docker Desktop (running).
 
+1. Create a file named `.env` in the project folder. Git ignores it.
+
+```
+DATABASE_URL=postgres://tomato:tomato@localhost:5543/tomato
+REDIS_URL=redis://localhost:6390
+JWT_SECRET=<at least 32 random characters>
+PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test
+EVAL_ROUTES_ENABLED=true
+GEMINI_API_KEY=<optional, free at https://aistudio.google.com/apikey>
+```
+
+2. Start it:
+
 ```powershell
 npm install
-Copy-Item .env.example .env
 npm run services:up
 npm run dev
 ```
@@ -24,12 +32,15 @@ The app applies new database migrations each time it starts.
 
 If you don't use Docker, set `DATABASE_URL` and `REDIS_URL` in `.env` to any Postgres 16 and Redis 7 servers.
 
+Every other setting has a default. They are listed, with what they do, in `src/config.ts`.
+
 ## Commands
 
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Runs the API and restarts it when code changes |
 | `npm test` | Runs the tests against a separate Postgres database (`tomato_test`) and Redis database (1) |
+| `npm run simulate` | Plays 200 orders and 100 moving riders against a running server |
 | `npm run typecheck` | Checks the types |
 | `npm run build` then `npm start` | Builds and runs the production version |
 | `npm run db:generate` | Writes a migration after `src/db/schema.ts` changes |
@@ -121,6 +132,20 @@ When an order becomes `READY`, its id goes on a BullMQ queue in Redis. A worker 
 
 The worker runs inside the API process. Set `DISPATCH_WORKER_ENABLED=false` to run a process that only serves the API. Several workers can run at once.
 
+**Two orders on one route:** a rider who is about to collect an order gets the next one first, if it is collected within 300 m of the first and dropped within 2 km of it. `GET /api/riders/:id/route` returns all of a rider's stops in one order: always the nearest stop next, and never a drop before its pickup.
+
+**Surge:** an area is in surge when more orders wait there than its online riders have room for. Dispatch then searches twice as far, and also combines orders collected within 1 km and dropped within 4 km. `GET /api/riders/surge?lat=..&lng=..` shows restaurants and admins the numbers. Waiting orders are counted over the last 10 minutes, so an order that is stuck does not cause a surge.
+
+## Rate limits
+
+| What | Limit a minute | Setting |
+| --- | --- | --- |
+| Placing orders | 600 per customer | `RATE_LIMIT_ORDERS` |
+| Support questions | 30 per person | `RATE_LIMIT_SUPPORT` |
+| Register, and login | 60 each per address | `RATE_LIMIT_LOGIN` |
+
+Above the limit the answer is `429 RATE_LIMITED` with a `Retry-After` header. The counts are in Redis, so several servers share them. If Redis is down, requests are let through. Rider pings and payment webhooks have no limit. Behind a proxy, set `TRUST_PROXY_HOPS` to the number of proxies, or everyone appears to share one address.
+
 ## Live tracking
 
 `GET /api/orders/:id/track` is a Server-Sent Events stream for the order's customer, restaurant, rider and admins. Send the token in the `Authorization` header, or as `?token=` from a browser `EventSource`, which cannot set headers.
@@ -180,6 +205,54 @@ The stream ends after `DELIVERED` or `CANCELLED`. The client should then close i
 
 Set `GEMINI_API_KEY` to turn the AI on.
 
+## Simulator
+
+With the server running, open a second terminal:
+
+```powershell
+npm run simulate
+npm run simulate -- --orders 300 --riders 100 --seconds 120
+npm run simulate -- --url https://your-app.up.railway.app
+```
+
+It uses only the HTTP API. Customers place every order twice at the same moment and pay through the signed webhook, restaurants cook, and riders move, ping every 5 seconds, accept, reject, and sometimes accept after the 30 seconds are over. Some customers follow the live stream to the end. The script fails if two riders get one order, a rider carries too many, a late accept works, or an order is not delivered. Riders move faster than real ones so that a run takes minutes.
+
+With 300 orders in 2 minutes and 100 riders, all 300 were delivered and no order had two riders. In that run riders answered their offers at once: an order waited 0.6 s for its rider in the typical case, and 1.3 s or less in 95% of cases. It ran on one machine with the server, Postgres and Redis together.
+
+GitHub Actions runs the type check, all tests and a simulation on every push to `main` (`.github/workflows/test.yml`).
+
+## Deploy
+
+The app needs a host that keeps it running, because the dispatch worker and the live streams work all the time. The steps below use [Railway](https://railway.com), which builds the `Dockerfile`. Its trial gives $5 for 30 days without a card, and services do not sleep during the trial.
+
+1. Sign up with GitHub. Create an empty project.
+2. Add two databases to it: Postgres and Redis.
+3. Add this GitHub repository as a service.
+4. In that service, open Variables, choose the raw editor and paste this. Put your own long random text in `JWT_SECRET`.
+
+```
+DATABASE_URL=${{Postgres.DATABASE_URL}}
+REDIS_URL=${{Redis.REDIS_URL}}
+PORT=3000
+JWT_SECRET=<at least 32 random characters>
+PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test
+EVAL_ROUTES_ENABLED=true
+TRUST_PROXY_HOPS=1
+GEMINI_API_KEY=<your key, or leave this line out>
+```
+
+5. In Settings, set the health check path to `/health`. Under Networking, generate a domain for port 3000.
+6. Open `https://<your domain>/health` and `/docs`, then run the simulator against the domain.
+
+The app stops at startup and names the setting in its logs if one is wrong or missing. Turn `EVAL_ROUTES_ENABLED` off when the evaluation is over.
+
+## Known limits
+
+- ETAs use straight lines and fixed averages, not real roads or traffic.
+- Surge and batching use fixed distances. Real ones would be tuned per city.
+- If Redis is down, orders and payments still work, but rider locations and dispatch wait until it is back.
+- Refunds are not built, so cancelling a paid order does not return the money.
+
 ## Evaluation actors
 
 `POST /api/eval/actors` creates riders, restaurants and customers in bulk and returns their tokens. It exists only when `EVAL_ROUTES_ENABLED=true`, and needs no login while it is on.
@@ -207,8 +280,9 @@ src/
   app.ts       builds the API and connects Postgres and Redis
   config.ts    checks environment settings
   db/          schema, connection and migrations runner
-  http/        shared error format and docs
+  http/        shared error format, login checks, rate limits and docs
   modules/     one folder per feature
 drizzle/       SQL migrations
+scripts/       the simulator
 test/          tests against real Postgres and Redis
 ```

@@ -27,6 +27,12 @@ const envSchema = z.object({
     .string()
     .default('gemini-3.8-flash,gemini-3.6-flash,gemini-3.5-flash-lite')
     .transform((names) => names.split(',').map((name) => name.trim()).filter(Boolean)),
+  // Requests a minute: orders and questions per person, logins per address.
+  RATE_LIMIT_ORDERS: z.coerce.number().int().positive().default(600),
+  RATE_LIMIT_SUPPORT: z.coerce.number().int().positive().default(30),
+  RATE_LIMIT_LOGIN: z.coerce.number().int().positive().default(60),
+  // How many proxies stand in front of the app. Needed to see real addresses.
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(0),
   // Turns on the test-only routes under /api/eval.
   EVAL_ROUTES_ENABLED: z.stringbool().default(false),
   // When both are set, this admin account is created at startup.

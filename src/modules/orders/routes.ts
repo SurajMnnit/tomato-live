@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { orderStatus, paymentStatus } from '../../db/schema.js';
 import { currentUser, requireAuth } from '../../http/auth.js';
 import { errorResponse } from '../../http/errors.js';
+import { rateLimit } from '../../http/rate-limit.js';
 import { location } from '../../http/schemas.js';
 import { changeStatus, createOrder, getOrder, type Order } from './service.js';
 
@@ -57,6 +58,7 @@ export const orderRoutes: FastifyPluginAsyncZod = async (app) => {
     '',
     {
       ...requireAuth('customer'),
+      preValidation: rateLimit('orders', app.config.RATE_LIMIT_ORDERS),
       schema: {
         tags: ['Orders'],
         summary: 'Place an order',
@@ -70,7 +72,7 @@ export const orderRoutes: FastifyPluginAsyncZod = async (app) => {
           items: z.array(item).min(1).max(50),
           drop: location.describe('Where to deliver the order'),
         }),
-        response: { 201: orderResponse, ...commonErrors, 409: errorResponse },
+        response: { 201: orderResponse, ...commonErrors, 409: errorResponse, 429: errorResponse },
       },
     },
     async (request, reply) => {

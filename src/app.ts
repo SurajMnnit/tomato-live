@@ -49,6 +49,8 @@ export async function buildApp(config: Config): Promise<FastifyInstance> {
       },
     },
     genReqId: () => randomUUID(),
+    // Believes only the proxies we know of, so nobody can fake their address.
+    trustProxy: (_address, hop) => hop < config.TRUST_PROXY_HOPS,
   });
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);

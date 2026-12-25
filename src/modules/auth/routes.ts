@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { userRole } from '../../db/schema.js';
 import { currentUser, requireAuth } from '../../http/auth.js';
 import { AppError, errorResponse } from '../../http/errors.js';
+import { rateLimit } from '../../http/rate-limit.js';
 import { location } from '../../http/schemas.js';
 import { getAccount, login, registerAccount } from './service.js';
 
@@ -30,11 +31,12 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/register',
     {
+      onRequest: rateLimit('register', app.config.RATE_LIMIT_LOGIN),
       schema: {
         tags: ['Auth'],
         summary: 'Create a customer, restaurant or rider account',
         body: registerBody,
-        response: { 201: session, 400: errorResponse, 409: errorResponse },
+        response: { 201: session, 400: errorResponse, 409: errorResponse, 429: errorResponse },
       },
     },
     async (request, reply) => {
@@ -46,11 +48,12 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/login',
     {
+      onRequest: rateLimit('login', app.config.RATE_LIMIT_LOGIN),
       schema: {
         tags: ['Auth'],
         summary: 'Get a token for an existing account',
         body: z.object({ email: credentials.email, password: z.string().min(1).max(128) }),
-        response: { 200: session, 400: errorResponse, 401: errorResponse },
+        response: { 200: session, 400: errorResponse, 401: errorResponse, 429: errorResponse },
       },
     },
     async (request) => {

@@ -123,6 +123,67 @@ describe('one step at a time, without the worker', () => {
     expect(await dispatch(orderId)).toBe('not_needed');
   });
 
+  test('two orders on one route go to one rider, who gets a single route', async () => {
+    const { spot, riders: [near, far], restaurant, customer, orderId } = await scene();
+    // Only the far rider is online at first, so that rider takes the first order.
+    await app.redis.zadd('riders:seen', Date.now() - 61_000, near!.id);
+    await dispatch(orderId);
+    const [first] = await api.offers(far!);
+    await api.answer(far!, first!.offer_id, 'accept');
+    await api.ping(near!, spot);
+
+    const readyOrder = async (drop: Point) => {
+      const id = await api.paidOrder(customer, restaurant, drop);
+      await app.db
+        .update(orders)
+        .set({ pickupLat: spot.lat, pickupLng: spot.lng })
+        .where(eq(orders.id, id));
+      await api.move(restaurant, id, 'READY');
+      return id;
+    };
+    // The other way round the city, so the nearest rider gets it.
+    const elsewhere = await readyOrder({ lat: spot.lat - 0.05, lng: spot.lng });
+    await dispatch(elsewhere);
+    expect((await api.offers(near!)).map((offer) => offer.order_id)).toEqual([elsewhere]);
+
+    // One kilometre from the first drop, so it joins that order.
+    const sameWay = await readyOrder({ lat: spot.lat + 0.01, lng: spot.lng });
+    await dispatch(sameWay);
+    const [second] = await api.offers(far!);
+    expect(second!.order_id).toBe(sameWay);
+    await api.answer(far!, second!.offer_id, 'accept');
+
+    const response = await app.inject({
+      url: `/api/riders/${far!.id}/route`,
+      headers: { authorization: `Bearer ${far!.token}` },
+    });
+    const { stops, distance_km: km } = response.json();
+    const seen = stops.map((stop: { type: string; order_id: string }) => `${stop.type} ${stop.order_id}`);
+    expect(seen).toHaveLength(4);
+    for (const id of [orderId, sameWay]) {
+      expect(seen.indexOf(`pickup ${id}`)).toBeLessThan(seen.indexOf(`drop ${id}`));
+    }
+    expect(seen.at(-1)).toBe(`drop ${sameWay}`);
+    expect(km).toBeCloseTo(2.22, 1);
+  });
+
+  test('in a surge, dispatch looks twice as far', async () => {
+    const { spot, riders: [rider], orderIds, restaurant } = await scene({
+      riderCount: 1,
+      orderCount: 2,
+      capacity: 1,
+    });
+    // 15 km away: outside the normal 10 km, inside the 20 km of a surge.
+    await api.ping(rider!, { lat: spot.lat + 0.135, lng: spot.lng });
+    const response = await app.inject({
+      url: `/api/riders/surge?lat=${spot.lat}&lng=${spot.lng}`,
+      headers: { authorization: `Bearer ${restaurant.token}` },
+    });
+    expect(response.json()).toEqual({ surge: true, waiting_orders: 2, free_places: 0 });
+    expect(await dispatch(orderIds[0]!)).toBe('offered');
+    expect(await dispatch(orderIds[1]!)).toBe('no_rider');
+  });
+
   test('orders that are not READY are not offered', async () => {
     const { spot, customer, restaurant } = await scene();
     expect(await dispatch(await api.paidOrder(customer, restaurant, spot))).toBe('not_needed');

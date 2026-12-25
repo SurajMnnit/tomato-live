@@ -5,7 +5,7 @@ export type Point = { lat: number; lng: number };
 export type RiderPosition = Point & { seenAt: Date; online: boolean };
 export type NearbyRider = { id: string; distanceKm: number };
 
-export const OFFLINE_AFTER_MS = 60_000;
+const OFFLINE_AFTER_MS = 60_000;
 
 // Online riders only, indexed by place.
 const GEO = 'riders:geo';

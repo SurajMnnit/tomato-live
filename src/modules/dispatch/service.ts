@@ -3,16 +3,28 @@ import type { Redis } from 'ioredis';
 import type { Database } from '../../db/client.js';
 import { offers, orders, riders } from '../../db/schema.js';
 import { AppError } from '../../http/errors.js';
-import { findNearestRiders } from '../riders/locations.js';
+import { findNearestRiders, type Point } from '../riders/locations.js';
+import { kmBetween, MAX_CANDIDATES, measureSurge } from './surge.js';
 
 type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
 
 export type DispatchSettings = { radiusKm: number; offerSeconds: number };
 export type DispatchResult = 'offered' | 'offer_open' | 'no_rider' | 'not_needed';
 
-// The nearest riders to consider. Enough to get past the ones who are full.
-const MAX_CANDIDATES = 200;
 const MAX_ATTEMPTS = 5;
+
+// Two orders fit on one route when they are collected close together and go
+// close together. When riders are scarce, a longer detour is worth it.
+const NORMAL_BATCH = { pickupKm: 0.3, dropKm: 2 };
+const SURGE_BATCH = { pickupKm: 1, dropKm: 4 };
+const SURGE_RADIUS_FACTOR = 2;
+
+type Search = {
+  pickup: Point;
+  drop: Point;
+  nearestFirst: string[];
+  limits: { pickupKm: number; dropKm: number };
+};
 
 // Database time is used throughout, so servers with different clocks agree.
 // clock_timestamp() is the real time, even after waiting for a lock.
@@ -36,17 +48,32 @@ export async function dispatchOrder(
   settings: DispatchSettings,
 ): Promise<DispatchResult> {
   const [target] = await db
-    .select({ lat: orders.pickupLat, lng: orders.pickupLng })
+    .select({
+      lat: orders.pickupLat,
+      lng: orders.pickupLng,
+      dropLat: orders.dropLat,
+      dropLng: orders.dropLng,
+    })
     .from(orders)
     .where(eq(orders.id, orderId));
   if (!target) return 'not_needed';
 
-  const nearby = await findNearestRiders(redis, target, settings.radiusKm, MAX_CANDIDATES);
-  const nearestFirst = nearby.map((rider) => rider.id);
+  const area = await measureSurge(db, redis, target, settings.radiusKm);
+  const search: Search = {
+    pickup: target,
+    drop: { lat: target.dropLat, lng: target.dropLng },
+    nearestFirst: area.riderIds,
+    limits: area.surge ? SURGE_BATCH : NORMAL_BATCH,
+  };
+  if (area.surge) {
+    const radiusKm = settings.radiusKm * SURGE_RADIUS_FACTOR;
+    const wider = await findNearestRiders(redis, target, radiusKm, MAX_CANDIDATES);
+    search.nearestFirst = wider.map((rider) => rider.id);
+  }
 
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return await db.transaction((tx) => offerToNextRider(tx, orderId, nearestFirst, settings));
+      return await db.transaction((tx) => offerToNextRider(tx, orderId, search, settings));
     } catch (error) {
       if (!(error instanceof RiderJustFilled)) throw error;
       // Still due in Postgres, so the next sweep tries this order again.
@@ -58,7 +85,7 @@ export async function dispatchOrder(
 async function offerToNextRider(
   tx: Transaction,
   orderId: string,
-  nearestFirst: string[],
+  search: Search,
   { offerSeconds }: DispatchSettings,
 ): Promise<DispatchResult> {
   const [order] = await tx
@@ -83,7 +110,7 @@ async function offerToNextRider(
   );
   if (open > 0) return 'offer_open';
 
-  const riderId = await chooseRider(tx, orderId, nearestFirst);
+  const riderId = await chooseRider(tx, orderId, search);
   if (!riderId) {
     // Try again soon, but less often for an order nobody has taken for a while.
     await tx
@@ -95,7 +122,7 @@ async function offerToNextRider(
 
   // The lock stops two orders from both taking this rider's last place.
   await tx.select().from(riders).where(eq(riders.userId, riderId)).for('update');
-  if (!(await chooseRider(tx, orderId, [riderId]))) throw new RiderJustFilled();
+  if (!(await chooseRider(tx, orderId, { ...search, nearestFirst: [riderId] }))) throw new RiderJustFilled();
 
   const [offer] = await tx
     .insert(offers)
@@ -109,14 +136,15 @@ async function offerToNextRider(
 }
 
 /**
- * The nearest rider with room, counting open offers as if they were accepted.
- * Riders who were offered this order before come after those who were not, and
- * riders who rejected it are left out.
+ * The best rider with room, counting open offers as if they were accepted.
+ * Riders who were offered this order before come last, and riders who rejected
+ * it are left out. Among the rest, a rider who is about to collect an order on
+ * the same route comes first, and then the nearest.
  */
 async function chooseRider(
   tx: Transaction,
   orderId: string,
-  nearestFirst: string[],
+  { pickup, drop, nearestFirst, limits }: Search,
 ): Promise<string | undefined> {
   if (nearestFirst.length === 0) return undefined;
 
@@ -129,6 +157,16 @@ async function chooseRider(
       timesOffered: sql<number>`(
         SELECT count(*)::int FROM offers o
         WHERE o.order_id = ${orderId} AND o.rider_id = riders.user_id
+      )`,
+      onSameRoute: sql<boolean>`EXISTS (
+        SELECT 1 FROM orders other
+        WHERE other.status = 'READY' AND other.id <> ${orderId}
+          AND (other.rider_id = riders.user_id OR EXISTS (
+            SELECT 1 FROM offers o
+            WHERE o.order_id = other.id AND o.rider_id = riders.user_id AND o.status = 'PENDING'
+          ))
+          AND ${kmBetween('other', 'pickup', pickup)} <= ${limits.pickupKm}
+          AND ${kmBetween('other', 'drop', drop)} <= ${limits.dropKm}
       )`,
     })
     .from(riders)
@@ -144,10 +182,13 @@ async function chooseRider(
     );
 
   const rank = new Map(nearestFirst.map((id, index) => [id, index]));
-  const byTriesThenDistance = candidates.sort(
-    (a, b) => a.timesOffered - b.timesOffered || (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0),
+  const [best] = candidates.sort(
+    (a, b) =>
+      a.timesOffered - b.timesOffered ||
+      Number(b.onSameRoute) - Number(a.onSameRoute) ||
+      (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0),
   );
-  return byTriesThenDistance[0]?.id;
+  return best?.id;
 }
 
 /** Orders that are due for a new attempt, the longest overdue first. */

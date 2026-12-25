@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { orderStatus } from '../../db/schema.js';
 import { currentUser, requireAuth } from '../../http/auth.js';
 import { errorResponse } from '../../http/errors.js';
+import { rateLimit } from '../../http/rate-limit.js';
 import { DELAY_REASONS, type DelayReason } from './delay.js';
 import { loadFacts, openOrders } from './facts.js';
 import { createGemini } from './gemini.js';
@@ -38,6 +39,7 @@ export const supportRoutes: FastifyPluginAsyncZod = async (app) => {
     '/ask',
     {
       ...requireAuth(),
+      preValidation: rateLimit('support', app.config.RATE_LIMIT_SUPPORT),
       schema: {
         tags: ['Support'],
         summary: 'Ask about an order in plain words',
@@ -58,6 +60,7 @@ export const supportRoutes: FastifyPluginAsyncZod = async (app) => {
           }),
           ...errors,
           404: errorResponse,
+          429: errorResponse,
         },
       },
     },

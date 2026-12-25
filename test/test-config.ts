@@ -12,6 +12,8 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
     LOG_LEVEL: 'silent',
     EVAL_ROUTES_ENABLED: true,
     GEMINI_API_KEY: undefined,
+    // Tests share one address, so the login limit is out of their way.
+    RATE_LIMIT_LOGIN: 10_000,
     // Only the dispatch tests run a worker.
     DISPATCH_WORKER_ENABLED: false,
     DATABASE_URL: url.toString(),

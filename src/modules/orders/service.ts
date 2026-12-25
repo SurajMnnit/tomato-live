@@ -23,7 +23,7 @@ export type NewOrder = {
 };
 
 /** Adds up in whole paise, because 0.1 + 0.2 is not exactly 0.3 in JavaScript. */
-export function orderTotal(items: OrderItem[]): number {
+function orderTotal(items: OrderItem[]): number {
   const paise = items.reduce((sum, item) => sum + Math.round(item.price * 100) * item.quantity, 0);
   return paise / 100;
 }

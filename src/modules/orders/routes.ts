@@ -129,6 +129,7 @@ export const orderRoutes: FastifyPluginAsyncZod = async (app) => {
         status,
         reason,
       );
+      await app.announceOrder(order.id);
       if (order.status === 'READY') await app.dispatchQueue.add(order.id);
       return toJson(order);
     },

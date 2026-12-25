@@ -63,6 +63,7 @@ export const offerRoutes: FastifyPluginAsyncZod = async (app) => {
       const { id, offerId } = request.params;
       assertSelf(currentUser(request), id);
       const { orderId } = await acceptOffer(app.db, id, offerId);
+      await app.announceOrder(orderId);
       return { offer_id: offerId, order_id: orderId, status: 'ACCEPTED' as const };
     },
   );

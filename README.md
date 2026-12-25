@@ -4,7 +4,7 @@ Food delivery backend with queue-based order dispatch, live rider tracking with 
 
 ## Status
 
-Ready: project setup, database schema, health check, shared error format, API docs, login with roles, the evaluation actors route, orders with their status rules, the signed payment webhook, rider locations, and dispatch. The features are being added one at a time.
+Ready: project setup, database schema, health check, shared error format, API docs, login with roles, the evaluation actors route, orders with their status rules, the signed payment webhook, rider locations, dispatch, and live tracking with ETA. The features are being added one at a time.
 
 ## Run it locally
 
@@ -120,6 +120,41 @@ When an order becomes `READY`, its id goes on a BullMQ queue in Redis. A worker 
 **Nothing gets lost:** `orders.next_dispatch_at` is saved together with the `READY` status. Every second the worker queues the orders that are due. This covers expired offers, orders that found no free rider, and jobs lost in a crash.
 
 The worker runs inside the API process. Set `DISPATCH_WORKER_ENABLED=false` to run a process that only serves the API. Several workers can run at once.
+
+## Live tracking
+
+`GET /api/orders/:id/track` is a Server-Sent Events stream for the order's customer, restaurant, rider and admins. Send the token in the `Authorization` header, or as `?token=` from a browser `EventSource`, which cannot set headers.
+
+| Event | When |
+| --- | --- |
+| `snapshot` | on connecting, then every 15 seconds |
+| `status` | the status changes or a rider is assigned |
+| `location` | the rider sends a ping |
+
+Every event has the same fields:
+
+```json
+{
+  "type": "location",
+  "order_id": "...",
+  "status": "PICKED_UP",
+  "rider": {
+    "id": "...",
+    "location": { "lat": 12.97, "lng": 77.59, "seen_at": "2026-12-25T15:00:00.000Z" },
+    "online": true
+  },
+  "pickup": { "lat": 12.96, "lng": 77.58 },
+  "drop": { "lat": 12.98, "lng": 77.6 },
+  "eta_seconds": 540,
+  "eta_at": "2026-12-25T15:09:00.000Z"
+}
+```
+
+The stream ends after `DELIVERED` or `CANCELLED`. The client should then close its `EventSource`, which would otherwise reconnect.
+
+**ETA** adds up what is left: cooking (15 minutes), finding a rider (3), handovers (2 each) and riding at 20 km/h, with straight lines made 30% longer to allow for roads. It is worked out again on every event. These are fixed averages, not learned from past deliveries or traffic.
+
+**More than one server:** pings and status changes travel over Redis pub/sub, so a customer connected to one server sees a rider who pings another. Pub/sub can lose a message if a connection drops, and the 15-second snapshot corrects that.
 
 ## Evaluation actors
 

@@ -73,10 +73,11 @@ export const paymentRoutes: FastifyPluginAsyncZod = async (app) => {
         }
       },
     },
-    async (request) => ({
-      received: true as const,
-      result: await handlePaymentEvent(app.db, request.body),
-    }),
+    async (request) => {
+      const result = await handlePaymentEvent(app.db, request.body);
+      if (result === 'processed') await app.announceOrder(request.body.data.order_id);
+      return { received: true as const, result };
+    },
   );
 
   app.post(

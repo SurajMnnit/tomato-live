@@ -1,4 +1,5 @@
 import type { Redis } from 'ioredis';
+import { riderChannel } from '../tracking/channels.js';
 
 export type Point = { lat: number; lng: number };
 export type RiderPosition = Point & { seenAt: Date; online: boolean };
@@ -27,7 +28,7 @@ return #silent
 `;
 
 /**
- * Saves a ping. Everything goes to Redis in one round trip and nothing to
+ * Saves a ping and tells anyone who is tracking this rider. Everything goes to Redis in one round trip and nothing to
  * Postgres. Each ping overwrites the last, so storage does not grow with time.
  */
 export async function saveLocation(
@@ -36,11 +37,13 @@ export async function saveLocation(
   { lat, lng }: Point,
   now = Date.now(),
 ): Promise<void> {
+  const position = JSON.stringify({ lat, lng, seenAt: now });
   const results = await redis
     .multi()
     .geoadd(GEO, lng, lat, riderId)
     .zadd(SEEN, now, riderId)
-    .hset(LAST, riderId, JSON.stringify({ lat, lng, seenAt: now }))
+    .hset(LAST, riderId, position)
+    .publish(riderChannel(riderId), position)
     .exec();
   const failed = results?.find(([error]) => error);
   if (failed?.[0]) throw failed[0];

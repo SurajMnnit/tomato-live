@@ -23,18 +23,38 @@ export function registerAuth(app: FastifyInstance): void {
 export function requireAuth(...roles: Role[]): { onRequest: onRequestAsyncHookHandler } {
   return {
     onRequest: async (request) => {
-      const [scheme, token] = (request.headers.authorization ?? '').split(' ');
-      if (scheme?.toLowerCase() !== 'bearer' || !token) {
-        throw new AppError(401, 'UNAUTHORIZED', 'Send a token as "Authorization: Bearer <token>".');
-      }
-      const user = await request.server.tokens.verify(token);
-      if (!user) throw new AppError(401, 'UNAUTHORIZED', 'The token is invalid or has expired.');
+      const user = await authenticate(request, bearerToken(request));
       if (roles.length > 0 && !roles.includes(user.role)) {
         throw new AppError(403, 'FORBIDDEN', `This needs the role: ${roles.join(' or ')}.`);
       }
-      request.user = user;
     },
   };
+}
+
+/** Like requireAuth, but also takes ?token=, for browsers opening an EventSource. */
+export function requireStreamAuth(): { onRequest: onRequestAsyncHookHandler } {
+  return {
+    onRequest: async (request) => {
+      const { token } = request.query as { token?: unknown };
+      const fromQuery = typeof token === 'string' ? token : undefined;
+      await authenticate(request, bearerToken(request) ?? fromQuery);
+    },
+  };
+}
+
+function bearerToken(request: FastifyRequest): string | undefined {
+  const [scheme, token] = (request.headers.authorization ?? '').split(' ');
+  return scheme?.toLowerCase() === 'bearer' ? token : undefined;
+}
+
+async function authenticate(request: FastifyRequest, token?: string): Promise<AuthUser> {
+  if (!token) {
+    throw new AppError(401, 'UNAUTHORIZED', 'Send a token as "Authorization: Bearer <token>".');
+  }
+  const user = await request.server.tokens.verify(token);
+  if (!user) throw new AppError(401, 'UNAUTHORIZED', 'The token is invalid or has expired.');
+  request.user = user;
+  return user;
 }
 
 /** The logged-in user, on a route that uses requireAuth. */

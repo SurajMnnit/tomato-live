@@ -16,6 +16,9 @@ import { healthRoutes } from './modules/health/routes.js';
 import { orderRoutes } from './modules/orders/routes.js';
 import { paymentRoutes } from './modules/payments/routes.js';
 import { riderRoutes } from './modules/riders/routes.js';
+import { orderChannel } from './modules/tracking/channels.js';
+import { createHub, type Hub } from './modules/tracking/hub.js';
+import { trackingRoutes } from './modules/tracking/routes.js';
 import { createRedis } from './redis.js';
 
 declare module 'fastify' {
@@ -24,13 +27,26 @@ declare module 'fastify' {
     db: Database;
     redis: Redis;
     dispatchQueue: DispatchQueue;
+    hub: Hub;
+    /** Tells every open tracking stream of this order to look again. */
+    announceOrder: (orderId: string) => Promise<void>;
   }
 }
 
 /** Builds the app without listening, so tests can call it directly. */
 export async function buildApp(config: Config): Promise<FastifyInstance> {
   const app = Fastify({
-    logger: { level: config.LOG_LEVEL, redact: ['req.headers.authorization'] },
+    logger: {
+      level: config.LOG_LEVEL,
+      serializers: {
+        // Tracking links can hold a token, which must not end up in the logs.
+        req: ({ method, url, ip }) => ({
+          method,
+          url: url.replace(/([?&]token=)[^&]*/g, '$1[hidden]'),
+          ip,
+        }),
+      },
+    },
     genReqId: () => randomUUID(),
   });
   app.setValidatorCompiler(validatorCompiler);
@@ -46,8 +62,19 @@ export async function buildApp(config: Config): Promise<FastifyInstance> {
   app.decorate('db', db);
   app.decorate('redis', redis);
   app.decorate('dispatchQueue', createDispatchQueue(config.REDIS_URL, app.log));
+  app.decorate('hub', createHub(config.REDIS_URL, app.log));
+  app.decorate('announceOrder', async (orderId) => {
+    // The change is already saved, so a failure here must not fail the request.
+    // Open streams catch up on their next refresh.
+    try {
+      await redis.publish(orderChannel(orderId), 'changed');
+    } catch (err) {
+      app.log.error({ err, orderId }, 'Could not announce an order change');
+    }
+  });
   app.addHook('onClose', async () => {
     await app.dispatchQueue.close();
+    app.hub.close();
     redis.disconnect();
     await pool.end();
   });
@@ -58,6 +85,7 @@ export async function buildApp(config: Config): Promise<FastifyInstance> {
   await app.register(healthRoutes);
   await app.register(authRoutes, { prefix: '/api/auth' });
   await app.register(orderRoutes, { prefix: '/api/orders' });
+  await app.register(trackingRoutes, { prefix: '/api/orders' });
   await app.register(paymentRoutes, { prefix: '/api/payments' });
   await app.register(riderRoutes, { prefix: '/api/riders' });
   await app.register(offerRoutes, { prefix: '/api/riders' });

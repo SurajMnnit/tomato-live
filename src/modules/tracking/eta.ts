@@ -5,8 +5,8 @@ const SPEED_KMH = 20;
 // Roads are longer than a straight line.
 const ROAD_FACTOR = 1.3;
 export const COOKING_MINUTES = 15;
-const FIND_RIDER_MINUTES = 3;
-const HANDOVER_MINUTES = 2;
+export const FIND_RIDER_MINUTES = 3;
+export const HANDOVER_MINUTES = 2;
 
 const EARTH_RADIUS_KM = 6371;
 const radians = (degrees: number) => (degrees * Math.PI) / 180;
@@ -21,7 +21,7 @@ export function distanceKm(a: Point, b: Point): number {
   return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-const travelMinutes = (from: Point, to: Point) =>
+export const travelMinutes = (from: Point, to: Point) =>
   ((distanceKm(from, to) * ROAD_FACTOR) / SPEED_KMH) * 60;
 
 export type EtaInput = {

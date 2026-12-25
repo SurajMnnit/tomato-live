@@ -16,6 +16,7 @@ import { healthRoutes } from './modules/health/routes.js';
 import { orderRoutes } from './modules/orders/routes.js';
 import { paymentRoutes } from './modules/payments/routes.js';
 import { riderRoutes } from './modules/riders/routes.js';
+import { supportRoutes } from './modules/support/routes.js';
 import { orderChannel } from './modules/tracking/channels.js';
 import { createHub, type Hub } from './modules/tracking/hub.js';
 import { trackingRoutes } from './modules/tracking/routes.js';
@@ -89,6 +90,7 @@ export async function buildApp(config: Config): Promise<FastifyInstance> {
   await app.register(paymentRoutes, { prefix: '/api/payments' });
   await app.register(riderRoutes, { prefix: '/api/riders' });
   await app.register(offerRoutes, { prefix: '/api/riders' });
+  await app.register(supportRoutes, { prefix: '/api/support' });
   if (config.EVAL_ROUTES_ENABLED) await app.register(evalRoutes, { prefix: '/api/eval' });
 
   if (config.DISPATCH_WORKER_ENABLED) startDispatchWorker(app);

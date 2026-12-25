@@ -16,6 +16,17 @@ const envSchema = z.object({
   DISPATCH_WORKER_ENABLED: z.stringbool().default(true),
   DISPATCH_RADIUS_KM: z.coerce.number().positive().max(50).default(10),
   OFFER_TIMEOUT_SECONDS: z.coerce.number().positive().default(30),
+  // Without a key, support answers are written by rules instead of AI.
+  GEMINI_API_KEY: z
+    .string()
+    .trim()
+    .transform((key) => key || undefined)
+    .optional(),
+  // Tried in this order, because free models are often busy.
+  GEMINI_MODELS: z
+    .string()
+    .default('gemini-3.8-flash,gemini-3.6-flash,gemini-3.5-flash-lite')
+    .transform((names) => names.split(',').map((name) => name.trim()).filter(Boolean)),
   // Turns on the test-only routes under /api/eval.
   EVAL_ROUTES_ENABLED: z.stringbool().default(false),
   // When both are set, this admin account is created at startup.

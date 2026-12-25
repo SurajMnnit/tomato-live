@@ -4,7 +4,7 @@ Food delivery backend with queue-based order dispatch, live rider tracking with 
 
 ## Status
 
-Ready: project setup, database schema, health check, shared error format, API docs, login with roles, the evaluation actors route, orders with their status rules, the signed payment webhook, rider locations, dispatch, and live tracking with ETA. The features are being added one at a time.
+Ready: project setup, database schema, health check, shared error format, API docs, login with roles, the evaluation actors route, orders with their status rules, the signed payment webhook, rider locations, dispatch, live tracking with ETA, and AI support. The features are being added one at a time.
 
 ## Run it locally
 
@@ -155,6 +155,30 @@ The stream ends after `DELIVERED` or `CANCELLED`. The client should then close i
 **ETA** adds up what is left: cooking (15 minutes), finding a rider (3), handovers (2 each) and riding at 20 km/h, with straight lines made 30% longer to allow for roads. It is worked out again on every event. These are fixed averages, not learned from past deliveries or traffic.
 
 **More than one server:** pings and status changes travel over Redis pub/sub, so a customer connected to one server sees a rider who pings another. Pub/sub can lose a message if a connection drops, and the 15-second snapshot corrects that.
+
+## AI support
+
+`POST /api/support/ask` with `{ "question": "why is it late?", "order_id": "..." }` answers in plain words. Without an `order_id` it uses the person's latest unfinished order.
+
+```json
+{
+  "answer": "Sorry about the wait! The restaurant needs longer than planned, and your food should arrive in about 14 minutes.",
+  "source": "ai",
+  "tools_used": ["get_delay_reason"],
+  "order": { "order_id": "...", "status": "ACCEPTED", "eta_minutes": 14, "late": true, "delay_reason": "KITCHEN_SLOW" }
+}
+```
+
+**How it stays with the facts**
+1. Gemini must call a tool that reads the order from the database before it can answer. The tools only show orders that the person may see.
+2. It has to state the order's status next to its message. The server compares both with the database: a wrong status, a phrase that does not fit the status, or a number that is not in the order data gets the answer thrown away.
+3. If that happens, or Gemini is busy or not set up, the server writes the answer itself from the same facts, and `source` is `rules`.
+
+`order` always comes from the database, never from the model. Step 2 looks for known phrases, so an unusual wording could slip through, and `order` is the field to rely on.
+
+**Delay reasons for ops:** `GET /api/support/delays` (admin) lists the late orders and counts them by reason. An order is late when it will arrive more than 2 minutes after the time planned at payment. The reason is the stage that ran over the most: `AWAITING_PAYMENT`, `KITCHEN_SLOW`, `NO_RIDER_AVAILABLE`, `RIDERS_DID_NOT_ACCEPT`, `RIDER_SLOW_TO_RESTAURANT`, `RIDER_OFFLINE` or `SLOW_RIDE`. This is worked out by code from the order's history, not by AI, so the same order always gets the same reason.
+
+Set `GEMINI_API_KEY` to turn the AI on.
 
 ## Evaluation actors
 

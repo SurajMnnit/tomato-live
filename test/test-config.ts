@@ -11,6 +11,7 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
     ...config,
     LOG_LEVEL: 'silent',
     EVAL_ROUTES_ENABLED: true,
+    GEMINI_API_KEY: undefined,
     // Only the dispatch tests run a worker.
     DISPATCH_WORKER_ENABLED: false,
     DATABASE_URL: url.toString(),

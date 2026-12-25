@@ -1,0 +1,34 @@
+import { existsSync } from 'node:fs';
+import { z } from 'zod';
+
+const envSchema = z.object({
+  HOST: z.string().min(1).default('0.0.0.0'),
+  PORT: z.coerce.number().int().min(0).max(65535).default(3000),
+  LOG_LEVEL: z
+    .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+    .default('info'),
+  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+  DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
+  REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+});
+
+export type Config = z.infer<typeof envSchema>;
+
+/** Checks the environment once at startup, so a bad setting fails fast. */
+export function parseConfig(env: NodeJS.ProcessEnv): Config {
+  const result = envSchema.safeParse(env);
+  if (!result.success) {
+    // Only names and reasons are printed. Values can hold passwords.
+    const problems = result.error.issues.map(
+      (issue) => `  - ${issue.path.join('.')}: ${issue.message}`,
+    );
+    throw new Error(`Invalid environment settings:\n${problems.join('\n')}`);
+  }
+  return result.data;
+}
+
+export function loadConfig(): Config {
+  // Variables already set in the environment win over the .env file.
+  if (existsSync('.env')) process.loadEnvFile('.env');
+  return parseConfig(process.env);
+}

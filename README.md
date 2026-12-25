@@ -212,7 +212,7 @@ With the server running, open a second terminal:
 ```powershell
 npm run simulate
 npm run simulate -- --orders 300 --riders 100 --seconds 120
-npm run simulate -- --url https://your-app.up.railway.app
+npm run simulate -- --url https://your-app.onrender.com
 ```
 
 It uses only the HTTP API. Customers place every order twice at the same moment and pay through the signed webhook, restaurants cook, and riders move, ping every 5 seconds, accept, reject, and sometimes accept after the 30 seconds are over. Some customers follow the live stream to the end. The script fails if two riders get one order, a rider carries too many, a late accept works, or an order is not delivered. Riders move faster than real ones so that a run takes minutes.
@@ -223,26 +223,14 @@ GitHub Actions runs the type check, all tests and a simulation on every push to 
 
 ## Deploy
 
-The app needs a host that keeps it running, because the dispatch worker and the live streams work all the time. The steps below use [Railway](https://railway.com), which builds the `Dockerfile`. Its trial gives $5 for 30 days without a card, and services do not sleep during the trial.
+`render.yaml` describes the whole setup for [Render](https://render.com): the app (built from the `Dockerfile`), Postgres and Redis, all on free plans.
 
-1. Sign up with GitHub. Create an empty project.
-2. Add two databases to it: Postgres and Redis.
-3. Add this GitHub repository as a service.
-4. In that service, open Variables, choose the raw editor and paste this. Put your own long random text in `JWT_SECRET`.
+1. Sign up with GitHub, then choose New and Blueprint, and pick this repository.
+2. Apply it. Render creates the three parts, connects them and makes a random `JWT_SECRET`.
+3. Open `https://<your app>.onrender.com/health` and `/docs`, then run the simulator against that address.
+4. To turn the AI on, add `GEMINI_API_KEY` under Environment in the web service.
 
-```
-DATABASE_URL=${{Postgres.DATABASE_URL}}
-REDIS_URL=${{Redis.REDIS_URL}}
-PORT=3000
-JWT_SECRET=<at least 32 random characters>
-PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test
-EVAL_ROUTES_ENABLED=true
-TRUST_PROXY_HOPS=1
-GEMINI_API_KEY=<your key, or leave this line out>
-```
-
-5. In Settings, set the health check path to `/health`. Under Networking, generate a domain for port 3000.
-6. Open `https://<your domain>/health` and `/docs`, then run the simulator against the domain.
+A free web service sleeps after 15 minutes without requests, and dispatch and live streams stop with it. The next request wakes it in about a minute, and orders that were waiting are then dispatched. An uptime monitor that opens `/health` every 5 minutes keeps it awake. Free Postgres expires after 30 days.
 
 The app stops at startup and names the setting in its logs if one is wrong or missing. Turn `EVAL_ROUTES_ENABLED` off when the evaluation is over.
 

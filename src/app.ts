@@ -12,6 +12,7 @@ import { evalRoutes } from './modules/eval/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
 import { orderRoutes } from './modules/orders/routes.js';
 import { paymentRoutes } from './modules/payments/routes.js';
+import { riderRoutes } from './modules/riders/routes.js';
 import { createRedis } from './redis.js';
 
 declare module 'fastify' {
@@ -52,6 +53,7 @@ export async function buildApp(config: Config): Promise<FastifyInstance> {
   await app.register(authRoutes, { prefix: '/api/auth' });
   await app.register(orderRoutes, { prefix: '/api/orders' });
   await app.register(paymentRoutes, { prefix: '/api/payments' });
+  await app.register(riderRoutes, { prefix: '/api/riders' });
   if (config.EVAL_ROUTES_ENABLED) await app.register(evalRoutes, { prefix: '/api/eval' });
 
   return app;

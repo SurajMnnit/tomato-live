@@ -1,15 +1,18 @@
 import { type Config, loadConfig } from '../src/config.js';
 
-/** Same servers as development, but a separate database ending in _test. */
+/** Same servers as development, but a separate Postgres and Redis database. */
 export function testConfig(overrides: Partial<Config> = {}): Config {
   const config = loadConfig();
   const url = new URL(config.DATABASE_URL);
   url.pathname = `${url.pathname}_test`;
+  const redisUrl = new URL(config.REDIS_URL);
+  redisUrl.pathname = '/1';
   return {
     ...config,
     LOG_LEVEL: 'silent',
     EVAL_ROUTES_ENABLED: true,
     DATABASE_URL: url.toString(),
+    REDIS_URL: redisUrl.toString(),
     ...overrides,
   };
 }

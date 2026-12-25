@@ -4,7 +4,7 @@ Food delivery backend with queue-based order dispatch, live rider tracking with 
 
 ## Status
 
-Ready: project setup, database schema, health check, shared error format, API docs, login with roles, the evaluation actors route, orders with their status rules, and the signed payment webhook. The features are being added one at a time.
+Ready: project setup, database schema, health check, shared error format, API docs, login with roles, the evaluation actors route, orders with their status rules, the signed payment webhook, and rider locations. The features are being added one at a time.
 
 ## Run it locally
 
@@ -29,7 +29,7 @@ If you don't use Docker, set `DATABASE_URL` and `REDIS_URL` in `.env` to any Pos
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Runs the API and restarts it when code changes |
-| `npm test` | Runs the tests against a separate `tomato_test` database |
+| `npm test` | Runs the tests against a separate Postgres database (`tomato_test`) and Redis database (1) |
 | `npm run typecheck` | Checks the types |
 | `npm run build` then `npm start` | Builds and runs the production version |
 | `npm run db:generate` | Writes a migration after `src/db/schema.ts` changes |
@@ -85,6 +85,16 @@ The provider calls `POST /api/payments/webhook` when a payment succeeds, which m
 - **Wrong amount:** an amount that differs from the order total returns `409 AMOUNT_MISMATCH`. Amounts are in rupees, like `total`.
 
 To try it, `POST /api/payments/mock` with `{ "order_id": "..." }` plays the provider: it signs an event and sends it to the webhook.
+
+## Rider locations
+
+Riders send `{ "lat": 12.97, "lng": 77.59 }` to `POST /api/riders/:id/location` every 5 seconds.
+
+- **Writes:** a ping is one round trip to Redis and never touches Postgres. Each ping replaces the rider's last one, so storage depends on the number of riders, not on the number of pings.
+- **Nearest riders:** positions are in a Redis GEO index, so a search reads only the riders near the point. `GET /api/riders/nearby?lat=..&lng=..` shows the result to restaurants and admins.
+- **Offline:** a rider who is silent for 60 seconds is offline and is left out of every search. Their next ping brings them back.
+
+`GET /api/riders/:id` shows a rider's load, position and whether they are online.
 
 ## Evaluation actors
 

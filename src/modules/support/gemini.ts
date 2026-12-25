@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 const BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
-const CALL_TIMEOUT_MS = 10_000;
+const CALL_TIMEOUT_MS = 5_000;
 
 export type FunctionDeclaration = { name: string; description: string; parameters?: object };
 export type FunctionCall = { name: string; id?: string | undefined; args: Record<string, unknown> };
@@ -22,6 +22,8 @@ export type Content = z.infer<typeof content>;
 
 /** Calls Gemini over plain HTTP and always makes it answer with a tool call. */
 export function createGemini(apiKey: string, models: string[]) {
+  let order = [...models];
+
   async function callModel(model: string, body: object, deadline: AbortSignal): Promise<Content> {
     const reply = await fetch(`${BASE_URL}/${model}:generateContent`, {
       method: 'POST',
@@ -49,13 +51,17 @@ export function createGemini(apiKey: string, models: string[]) {
         contents,
         tools: [{ functionDeclarations: tools }],
         toolConfig: { functionCallingConfig: { mode: 'ANY', allowedFunctionNames: allowed } },
+        // Looking up an order needs little thought, and thinking takes time.
+        generationConfig: { thinkingConfig: { thinkingLevel: 'low' } },
       };
       const failures: unknown[] = [];
-      for (const model of models) {
+      for (const model of [...order]) {
         try {
           return await callModel(model, body, deadline);
         } catch (error) {
           failures.push(error);
+          // Goes to the back, so the next call does not wait for it again.
+          order = [...order.filter((name) => name !== model), model];
         }
       }
       throw new AggregateError(failures, 'Every Gemini model failed');

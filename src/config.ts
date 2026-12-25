@@ -22,10 +22,10 @@ const envSchema = z.object({
     .trim()
     .transform((key) => key || undefined)
     .optional(),
-  // Tried in this order, because free models are often busy.
+  // Tried in this order: the quickest first, because a customer is waiting.
   GEMINI_MODELS: z
     .string()
-    .default('gemini-3.8-flash,gemini-3.6-flash,gemini-3.5-flash-lite')
+    .default('gemini-3.5-flash-lite,gemini-3.6-flash,gemini-3.8-flash')
     .transform((names) => names.split(',').map((name) => name.trim()).filter(Boolean)),
   // Requests a minute: orders and questions per person, logins per address.
   RATE_LIMIT_ORDERS: z.coerce.number().int().positive().default(600),

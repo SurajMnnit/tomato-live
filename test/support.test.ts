@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vite
 import { buildApp } from '../src/app.js';
 import { orderEvents, orders } from '../src/db/schema.js';
 import { type DelayInput, findDelay } from '../src/modules/support/delay.js';
+import { createGemini } from '../src/modules/support/gemini.js';
 import { testConfig } from './test-config.js';
 
 type Actor = { id: string; token: string };
@@ -239,6 +240,21 @@ describe('questions', () => {
     expect(response.statusCode).toBe(200);
     expect(response.json().source).toBe('rules');
     expect(called).toEqual(['a:generateContent', 'b:generateContent']);
+  });
+
+  test('does not wait for a failing model again', async () => {
+    const called: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      const name = url.split('/').at(-1)!.split(':')[0]!;
+      called.push(name);
+      if (name === 'slow') throw new Error('timed out');
+      return Response.json({ candidates: [{ content: { parts: [] } }] });
+    });
+    const gemini = createGemini('test-key', ['slow', 'quick']);
+    const generate = () => gemini.generate('', [], [], [], AbortSignal.timeout(1_000));
+    await generate();
+    await generate();
+    expect(called).toEqual(['slow', 'quick', 'quick']);
   });
 
   test('ops can list late orders by reason', async () => {

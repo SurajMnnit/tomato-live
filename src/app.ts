@@ -4,8 +4,11 @@ import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod
 import type { Redis } from 'ioredis';
 import type { Config } from './config.js';
 import { createDatabase, type Database } from './db/client.js';
+import { registerAuth } from './http/auth.js';
 import { registerDocs } from './http/docs.js';
 import { registerErrorHandling } from './http/errors.js';
+import { authRoutes } from './modules/auth/routes.js';
+import { evalRoutes } from './modules/eval/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
 import { createRedis } from './redis.js';
 
@@ -41,8 +44,11 @@ export async function buildApp(config: Config): Promise<FastifyInstance> {
   });
 
   registerErrorHandling(app);
+  registerAuth(app);
   await registerDocs(app);
   await app.register(healthRoutes);
+  await app.register(authRoutes, { prefix: '/api/auth' });
+  if (config.EVAL_ROUTES_ENABLED) await app.register(evalRoutes, { prefix: '/api/eval' });
 
   return app;
 }

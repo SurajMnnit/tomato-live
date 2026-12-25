@@ -10,6 +10,12 @@ const envSchema = z.object({
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+  JWT_SECRET: z.string().min(32),
+  // Turns on the test-only routes under /api/eval.
+  EVAL_ROUTES_ENABLED: z.stringbool().default(false),
+  // When both are set, this admin account is created at startup.
+  ADMIN_EMAIL: z.email().optional(),
+  ADMIN_PASSWORD: z.string().min(8).max(128).optional(),
 });
 
 export type Config = z.infer<typeof envSchema>;

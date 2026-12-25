@@ -4,10 +4,11 @@ import { parseConfig } from '../src/config.js';
 const valid = {
   DATABASE_URL: 'postgres://user:secret@localhost:5543/tomato',
   REDIS_URL: 'redis://localhost:6390',
+  JWT_SECRET: 'x'.repeat(32),
 };
 
 test('fills in defaults', () => {
-  expect(parseConfig(valid)).toMatchObject({ PORT: 3000, LOG_LEVEL: 'info' });
+  expect(parseConfig(valid)).toMatchObject({ PORT: 3000, LOG_LEVEL: 'info', EVAL_ROUTES_ENABLED: false });
 });
 
 test('names the bad setting without printing its value', () => {

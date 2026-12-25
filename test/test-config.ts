@@ -8,6 +8,7 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
   return {
     ...config,
     LOG_LEVEL: 'silent',
+    EVAL_ROUTES_ENABLED: true,
     DATABASE_URL: url.toString(),
     ...overrides,
   };

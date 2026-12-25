@@ -13,7 +13,16 @@ export async function registerDocs(app: FastifyInstance): Promise<void> {
         description: 'Food delivery backend: order dispatch and live rider tracking.',
         version: '0.1.0',
       },
-      tags: [{ name: 'System', description: 'Service health' }],
+      tags: [
+        { name: 'Auth', description: 'Accounts and login tokens' },
+        { name: 'Evaluation', description: 'Test-only routes, off by default' },
+        { name: 'System', description: 'Service health' },
+      ],
+      components: {
+        securitySchemes: {
+          bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+        },
+      },
     },
     transform: jsonSchemaTransform,
     transformObject: jsonSchemaTransformObject,

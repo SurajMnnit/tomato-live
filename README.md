@@ -4,7 +4,7 @@ Food delivery backend with queue-based order dispatch, live rider tracking with 
 
 ## Status
 
-Ready: project setup, database schema, health check, shared error format and API docs. The features are being added one at a time.
+Ready: project setup, database schema, health check, shared error format, API docs, login with roles, and the evaluation actors route. The features are being added one at a time.
 
 ## Run it locally
 
@@ -34,6 +34,20 @@ If you don't use Docker, set `DATABASE_URL` and `REDIS_URL` in `.env` to any Pos
 | `npm run build` then `npm start` | Builds and runs the production version |
 | `npm run db:generate` | Writes a migration after `src/db/schema.ts` changes |
 | `npm run services:down` | Stops local Postgres and Redis, and keeps their data |
+
+## Accounts and roles
+
+There are four roles: `customer`, `restaurant`, `rider` and `admin`.
+
+- `POST /api/auth/register` creates a customer, restaurant or rider and returns a token. Restaurants also send their `location`.
+- `POST /api/auth/login` returns a token.
+- `GET /api/auth/me` shows who a token belongs to.
+
+Send the token as `Authorization: Bearer <token>`. Tokens last 24 hours. Nobody can register as an admin: set `ADMIN_EMAIL` and `ADMIN_PASSWORD` and the account is created at startup.
+
+## Evaluation actors
+
+`POST /api/eval/actors` creates riders, restaurants and customers in bulk and returns their tokens. It exists only when `EVAL_ROUTES_ENABLED=true`, and needs no login while it is on.
 
 ## Error format
 

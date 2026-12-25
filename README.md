@@ -4,7 +4,7 @@ Food delivery backend with queue-based order dispatch, live rider tracking with 
 
 ## Status
 
-Ready: project setup, database schema, health check, shared error format, API docs, login with roles, and the evaluation actors route. The features are being added one at a time.
+Ready: project setup, database schema, health check, shared error format, API docs, login with roles, the evaluation actors route, and orders with their status rules. The features are being added one at a time.
 
 ## Run it locally
 
@@ -44,6 +44,36 @@ There are four roles: `customer`, `restaurant`, `rider` and `admin`.
 - `GET /api/auth/me` shows who a token belongs to.
 
 Send the token as `Authorization: Bearer <token>`. Tokens last 24 hours. Nobody can register as an admin: set `ADMIN_EMAIL` and `ADMIN_PASSWORD` and the account is created at startup.
+
+## Orders
+
+`POST /api/orders` needs an `Idempotency-Key` header and this body:
+
+```json
+{
+  "restaurant_id": "<restaurant id>",
+  "items": [{ "name": "Masala dosa", "quantity": 2, "price": 120.5 }],
+  "drop": { "lat": 12.98, "lng": 77.6 }
+}
+```
+
+The server works out `total`. There is no menu service, so prices come from the request.
+
+- The same key and body returns the first order again, with the header `Idempotency-Replayed: true`. This also holds when the requests arrive at the same moment.
+- The same key with a different body returns `409 IDEMPOTENCY_KEY_REUSED`.
+
+`POST /api/orders/:id/status` with `{ "status": "READY" }` moves an order along:
+
+| From | To | Who |
+| --- | --- | --- |
+| PLACED | ACCEPTED (only when paid) | restaurant |
+| ACCEPTED | READY | restaurant |
+| READY | PICKED_UP | the assigned rider |
+| PICKED_UP | DELIVERED | the assigned rider |
+| PLACED, ACCEPTED | CANCELLED | customer, restaurant |
+| READY | CANCELLED | restaurant |
+
+Admins can make any change in the table. Every other change returns `409 ILLEGAL_TRANSITION`.
 
 ## Evaluation actors
 

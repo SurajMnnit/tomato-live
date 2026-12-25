@@ -15,6 +15,7 @@ export async function registerDocs(app: FastifyInstance): Promise<void> {
       },
       tags: [
         { name: 'Auth', description: 'Accounts and login tokens' },
+        { name: 'Orders', description: 'Placing orders and moving them along' },
         { name: 'Evaluation', description: 'Test-only routes, off by default' },
         { name: 'System', description: 'Service health' },
       ],

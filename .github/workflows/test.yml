@@ -1,0 +1,54 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: postgres://tomato:tomato@localhost:5543/tomato
+      REDIS_URL: redis://localhost:6390
+      JWT_SECRET: only-for-the-tests-on-github-actions
+      PAYMENT_WEBHOOK_SECRET: whsec_aiopen_r2_test
+      EVAL_ROUTES_ENABLED: true
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: tomato
+          POSTGRES_PASSWORD: tomato
+          POSTGRES_DB: tomato
+        ports: ["5543:5432"]
+        options: >-
+          --health-cmd "pg_isready -U tomato -d tomato"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+      redis:
+        image: redis:7-alpine
+        ports: ["6390:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Simulate 200 orders and 100 riders
+        run: |
+          npm start > server.log 2>&1 &
+          curl --retry 20 --retry-delay 1 --retry-connrefused -fsS http://localhost:3000/health
+          npm run simulate -- --seconds 30
+      - if: failure()
+        run: cat server.log || true

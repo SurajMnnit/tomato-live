@@ -4,6 +4,8 @@ Food delivery backend with queue-based order dispatch, live rider tracking with 
 
 **Live app:** https://tomato-live-5uzn.onrender.com ([API docs](https://tomato-live-5uzn.onrender.com/docs))
 
+See [ARCHITECTURE.md](ARCHITECTURE.md) for how it works and why.
+
 ## Run it locally
 
 You need Node.js 22.12 or newer and Docker Desktop (running).

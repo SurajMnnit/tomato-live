@@ -38,6 +38,86 @@ flowchart LR
 | Dispatch queue | Redis | Fast, and it can be rebuilt from Postgres |
 | Rate limit counters | Redis | Shared by all servers, and they expire by themselves |
 
+## Data model
+
+```mermaid
+erDiagram
+  users ||--o| restaurants : "is a"
+  users ||--o| riders : "is a"
+  users ||--o{ orders : places
+  restaurants ||--o{ orders : cooks
+  riders |o--o{ orders : delivers
+  orders ||--o{ offers : "is offered in"
+  riders ||--o{ offers : receives
+  orders ||--o{ order_events : "has history in"
+  orders ||--o{ payment_events : "is paid by"
+  orders ||--o| idempotency_keys : "was created with"
+
+  users {
+    uuid id PK
+    enum role
+    text email UK
+    text password_hash
+  }
+  restaurants {
+    uuid user_id PK
+    float lat
+    float lng
+  }
+  riders {
+    uuid user_id PK
+    int capacity
+    int active_orders "0 to capacity"
+  }
+  orders {
+    uuid id PK
+    uuid customer_id FK
+    uuid restaurant_id FK
+    uuid rider_id FK "empty until accepted"
+    enum status
+    enum payment_status
+    jsonb items
+    numeric total
+    timestamp next_dispatch_at
+  }
+  offers {
+    uuid id PK
+    uuid order_id FK
+    uuid rider_id FK
+    enum status
+    timestamp expires_at
+  }
+  order_events {
+    bigint id PK
+    uuid order_id FK
+    enum from_status
+    enum to_status
+    uuid actor_id FK
+  }
+  payment_events {
+    text id PK "the provider's event id"
+    uuid order_id FK
+    numeric amount
+  }
+  idempotency_keys {
+    uuid customer_id PK
+    text key PK
+    text request_hash
+    uuid order_id FK
+  }
+```
+
+Rules that the database itself enforces:
+
+| Rule | How |
+| --- | --- |
+| One open or accepted offer per order | Partial unique index on `offers.order_id` |
+| A rider never carries more than their capacity | Check on `riders` |
+| An order is paid before it is accepted | Check on `orders` |
+| A picked-up order has a rider | Check on `orders` |
+| A payment event counts once | Primary key of `payment_events` |
+| An idempotency key makes one order per customer | Primary key of `idempotency_keys` |
+
 ## Never two riders for one order
 
 Three layers, so a mistake in one is caught by the next:
@@ -88,7 +168,7 @@ Gemini may only answer after it has called a tool that reads the order. The serv
 - **Surge:** when more orders wait in an area than its riders can take, the search radius doubles and batching limits loosen.
 - **Rate limits:** a counter per person or address in Redis, for orders, logins and support questions.
 
-## Choices and their costs
+## Trade-offs
 
 | Choice | Instead of | Cost |
 | --- | --- | --- |

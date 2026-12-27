@@ -6,25 +6,41 @@ Food delivery backend with queue-based order dispatch, live rider tracking with 
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for how it works and why.
 
+## Test logins
+
+These accounts are on the live app. Log in with `POST /api/auth/login`, then paste the token under **Authorize** in the [docs](https://tomato-live-5uzn.onrender.com/docs).
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Customer | `customer@tomato.test` | `demo12345` |
+| Restaurant | `restaurant@tomato.test` | `demo12345` |
+| Rider | `rider@tomato.test` | `demo12345` |
+
+For many accounts at once, call `POST /api/eval/actors`. It needs no login and returns tokens. The live admin password is not published here. A local copy creates the admin from `.env.example`.
+
+## Feature status
+
+| Feature | Status |
+| --- | --- |
+| M1 Accounts, four roles, validation, one error format | Done |
+| M2 Order states and idempotent orders | Done |
+| M3 Rider locations, nearest riders, offline after 60 seconds | Done |
+| M4 Dispatch with a 30-second accept, safe in parallel | Done |
+| M5 Live tracking with ETA | Done |
+| M6 Signed payment webhook and mock provider | Done |
+| M7 AI support and delay reasons | Done. Rules answer when Gemini is slow or busy |
+| G1 Tests for dispatch races | Done |
+| G2 Simulator with 200 orders and 100 riders | Done |
+| Bonus: batching, surge-aware dispatch, rate limits | Done |
+| Refunds, road distances, frontend | Not built |
+
 ## Run it locally
 
 You need Node.js 22.12 or newer and Docker Desktop (running).
 
-1. Create a file named `.env` in the project folder. Git ignores it.
-
-```
-DATABASE_URL=postgres://tomato:tomato@localhost:5543/tomato
-REDIS_URL=redis://localhost:6390
-JWT_SECRET=<at least 32 random characters>
-PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test
-EVAL_ROUTES_ENABLED=true
-GEMINI_API_KEY=<optional, free at https://aistudio.google.com/apikey>
-```
-
-2. Start it:
-
 ```powershell
 npm install
+Copy-Item .env.example .env
 npm run services:up
 npm run dev
 ```
@@ -36,7 +52,7 @@ The app applies new database migrations each time it starts.
 
 If you don't use Docker, set `DATABASE_URL` and `REDIS_URL` in `.env` to any Postgres 16 and Redis 7 servers.
 
-Every other setting has a default. They are listed, with what they do, in `src/config.ts`.
+[.env.example](.env.example) explains each setting. Only `GEMINI_API_KEY` is empty, and the app also works without it.
 
 ## Commands
 
@@ -264,9 +280,25 @@ Every error has the same shape:
 }
 ```
 
+## AI usage log
+
+I built this with Claude (Anthropic) as a coding assistant, working from the brief one feature at a time.
+
+| Part | What Claude did | What I did |
+| --- | --- | --- |
+| Plan and design | Listed the requirements, proposed the stack and the design | Agreed the stack and the order of work |
+| Code, database schema and migrations | Wrote most of it | Ran each step on my machine, reported what failed, committed it |
+| Tests and simulator | Wrote them and ran them | Ran the tests and set up GitHub Actions |
+| Deployment | Wrote the `Dockerfile`, `render.yaml` and the steps | Chose Render, deployed, set the secrets and the uptime monitor |
+| Checks on the live app | Ran the simulator and API checks against it | Reviewed the results |
+| README and ARCHITECTURE | Wrote the drafts | Decided what to include |
+
+Inside the app, Gemini writes support answers. The server checks them against the database, as described under AI support.
+
 ## Layout
 
 ```
+ARCHITECTURE.md  how it works and why
 src/
   server.ts    starts the process
   app.ts       builds the API and connects Postgres and Redis
